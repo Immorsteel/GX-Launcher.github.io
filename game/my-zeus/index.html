@@ -1203,12 +1203,11 @@ Z12aSGrXHoYwXux247w3UelvBftWMZo0Wlbr3iVBUh8E3CfkL+41ZHFc3Qbaqn8YqSFHaWIH21A2KQEL
 			const storeName = "filesystem";
 			const modPath = "./mods/eagler-litematica-1.9.3.zip";
 			const targetVfsPath = "zeus/mods/eagler-litematica-1.9.3.zip";
-			const modId = "eagler-litematica";
 
 			try {
 				const res = await fetch(modPath);
 				if (!res.ok) return;
-				const modBytes = new Uint8Array(await res.arrayBuffer());
+				const modBuffer = await res.arrayBuffer();
 
 				const db = await new Promise((resolve, reject) => {
 					const req = indexedDB.open(dbName, 1);
@@ -1228,26 +1227,22 @@ Z12aSGrXHoYwXux247w3UelvBftWMZo0Wlbr3iVBUh8E3CfkL+41ZHFc3Qbaqn8YqSFHaWIH21A2KQEL
 					const tx = db.transaction(storeName, "readwrite");
 					const store = tx.objectStore(storeName);
 
-					const emptyDir = new Uint8Array(0);
-					store.put({ path: "zeus/.eaglerfsdir", data: emptyDir });
-					store.put({ path: "zeus/mods/.eaglerfsdir", data: emptyDir });
-					store.put({ path: "zeus/data/.eaglerfsdir", data: emptyDir });
-					store.put({ path: targetVfsPath, data: modBytes });
-
-					const existingReq = store.get(["zeus/mods.json"]);
-					existingReq.onsuccess = () => {
-						let config = { format: 1, mods: [] };
-						if (existingReq.result && existingReq.result.data) {
-							try {
-								config = JSON.parse(new TextDecoder().decode(existingReq.result.data));
-							} catch (err) {}
+					// Clear any broken Uint8Array entries from earlier tests
+					const cursorReq = store.openCursor();
+					cursorReq.onsuccess = (e) => {
+						const cursor = e.target.result;
+						if (cursor) {
+							if (cursor.value && cursor.value.path && cursor.value.path.startsWith("zeus/") && !(cursor.value.data instanceof ArrayBuffer)) {
+								cursor.delete();
+							}
+							cursor.continue();
+						} else {
+							const emptyDir = new ArrayBuffer(0);
+							store.put({ path: "zeus/.eaglerfsdir", data: emptyDir });
+							store.put({ path: "zeus/mods/.eaglerfsdir", data: emptyDir });
+							store.put({ path: "zeus/data/.eaglerfsdir", data: emptyDir });
+							store.put({ path: targetVfsPath, data: modBuffer });
 						}
-						if (!Array.isArray(config.mods)) config.mods = [];
-						if (!config.mods.some((m) => m.id === modId)) {
-							config.mods.push({ enabled: true, id: modId });
-						}
-						const jsonBytes = new TextEncoder().encode(JSON.stringify(config, null, 2));
-						store.put({ path: "zeus/mods.json", data: jsonBytes });
 					};
 
 					tx.oncomplete = () => resolve();
@@ -1258,7 +1253,6 @@ Z12aSGrXHoYwXux247w3UelvBftWMZo0Wlbr3iVBUh8E3CfkL+41ZHFc3Qbaqn8YqSFHaWIH21A2KQEL
 			}
 		})();
 		</script>
-
 
 		<script type="text/javascript">
 			// Harness logging.
