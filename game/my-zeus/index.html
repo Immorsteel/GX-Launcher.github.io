@@ -1199,33 +1199,61 @@ Z12aSGrXHoYwXux247w3UelvBftWMZo0Wlbr3iVBUh8E3CfkL+41ZHFc3Qbaqn8YqSFHaWIH21A2KQEL
 		</script>
 		<script>
 		(async function preloadZeusMods() {
-  		const modFiles = ["./mods/eagler-litematica-1.9.3.zip"];
-  		const dbName = "EF_MODS";
-  		const storeName = "mods";
+			const dbName = "_net_lax1dude_eaglercraft_v1_8_internal_PlatformFilesystem_1_8_8_worlds";
+			const storeName = "filesystem";
+			const modPath = "./mods/eagler-litematica-1.9.3.zip";
+			const targetVfsPath = "zeus/mods/eagler-litematica-1.9.3.zip";
+			const modId = "eagler-litematica";
 
-  		try {
-    		const req = indexedDB.open(dbName);
-    		req.onupgradeneeded = (e) => {
-      		const db = e.target.result;
-      		if (!db.objectStoreNames.contains(storeName)) {
-        		db.createObjectStore(storeName);
-      		}
-    		};
-    		req.onsuccess = async (e) => {
-      		const db = e.target.result;
-      		if (!db.objectStoreNames.contains(storeName)) return;
-      		for (const path of modFiles) {
-        		const fileName = path.split("/").pop();
-        		const res = await fetch(path);
-        		if (!res.ok) continue;
-        		const buffer = await res.arrayBuffer();
-        		const tx = db.transaction(storeName, "readwrite");
-        		tx.objectStore(storeName).put(buffer, fileName);
-      		}
-    		};
-  		} catch (err) {
-    		console.warn("Zeus mod preload skipped:", err);
-  		}
+			try {
+				const res = await fetch(modPath);
+				if (!res.ok) return;
+				const modBuffer = await res.arrayBuffer();
+
+				const db = await new Promise((resolve, reject) => {
+					const req = indexedDB.open(dbName, 1);
+					req.onupgradeneeded = (e) => {
+						const d = e.target.result;
+						if (!d.objectStoreNames.contains(storeName)) {
+							d.createObjectStore(storeName, { keyPath: ["path"] });
+						}
+					};
+					req.onsuccess = (e) => resolve(e.target.result);
+					req.onerror = (e) => reject(e.target.error);
+				});
+
+				if (!db.objectStoreNames.contains(storeName)) return;
+
+				const tx = db.transaction(storeName, "readwrite");
+				const store = tx.objectStore(storeName);
+
+				// Ensure directory markers exist for EaglerFS
+				const emptyDir = new ArrayBuffer(0);
+				store.put({ path: "zeus/.eaglerfsdir", data: emptyDir });
+				store.put({ path: "zeus/mods/.eaglerfsdir", data: emptyDir });
+
+				// Write the mod zip file
+				store.put({ path: targetVfsPath, data: modBuffer });
+
+				// Read or create zeus/mods.json so the mod is enabled automatically
+				const existingReq = store.get(["zeus/mods.json"]);
+				existingReq.onsuccess = () => {
+					let config = { format: 1, mods: [] };
+					if (existingReq.result && existingReq.result.data) {
+						try {
+							config = JSON.parse(new TextDecoder().decode(existingReq.result.data));
+						} catch (err) {}
+					}
+					if (!Array.isArray(config.mods)) config.mods = [];
+					if (!config.mods.some((m) => m.id === modId)) {
+						config.mods.push({ enabled: true, id: modId });
+					}
+					const jsonBytes = new TextEncoder().encode(JSON.stringify(config, null, 2)).buffer;
+					store.put({ path: "zeus/mods.json", data: jsonBytes });
+				};
+			} catch (err) {
+				console.warn("Zeus mod preload skipped:", err);
+			}
 		})();
 		</script>
 
